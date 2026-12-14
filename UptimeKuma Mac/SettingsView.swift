@@ -207,6 +207,8 @@ struct SettingsView: View {
                         }
                         .labelsHidden()
                     }
+                    Divider()
+                    Toggle("Show Count in Menu Bar", isOn: $store.showsMenuBarCount)
                 }
 
                 if store.isLoading {
