@@ -145,6 +145,11 @@ final class UptimeKumaStatusStore: ObservableObject {
         menuIconStyle.symbolName
     }
 
+    var headerTitle: String {
+        let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Uptime Kuma" : trimmed
+    }
+
     var menuShowsDownDot: Bool {
         monitors.contains(where: { $0.state == .down })
     }

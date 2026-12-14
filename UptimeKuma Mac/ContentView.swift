@@ -68,8 +68,9 @@ struct ContentView: View {
 
     private var header: some View {
         HStack {
-            Text("Uptime Kuma")
+            Text(store.headerTitle)
                 .font(.headline)
+                .foregroundStyle(.primary)
             Spacer()
             if store.isLoading {
                 ProgressView()
@@ -88,6 +89,7 @@ struct ContentView: View {
                 store.refreshNow()
             } label: {
                 Image(systemName: "arrow.clockwise")
+                    .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
             .help("Refresh")
