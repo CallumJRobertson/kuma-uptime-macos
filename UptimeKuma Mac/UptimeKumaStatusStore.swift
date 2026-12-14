@@ -9,6 +9,7 @@ import UserNotifications
 
 @MainActor
 final class UptimeKumaStatusStore: ObservableObject {
+    @Published var provider: MonitorProvider
     @Published var connectionMode: UptimeKumaConnectionMode
     @Published var privateAuthMethod: UptimeKumaPrivateAuthMethod
     @Published var dashboardStyle: UptimeKumaDashboardStyle
@@ -24,6 +25,7 @@ final class UptimeKumaStatusStore: ObservableObject {
     @Published var authUsername = ""
     @Published var authPassword = ""
     @Published var metricsAPIKey = ""
+    @Published var healthchecksAPIKey = ""
     @Published var managementUsername = ""
     @Published var managementPassword = ""
     @Published var isShowingWebLogin = false
@@ -37,6 +39,7 @@ final class UptimeKumaStatusStore: ObservableObject {
     @Published private(set) var pingHistoryByMonitorID: [Int: [Double]] = [:]
 
     private enum Keys {
+        static let provider = "uptimekuma.provider"
         static let connectionMode = "uptimekuma.connectionMode"
         static let privateAuthMethod = "uptimekuma.privateAuthMethod"
         static let dashboardStyle = "uptimekuma.dashboardStyle"
@@ -53,6 +56,9 @@ final class UptimeKumaStatusStore: ObservableObject {
 
     private static let minPollingIntervalSeconds = 5
     private static let maxPollingIntervalSeconds = 300
+
+    static let healthchecksHost = "https://healthchecks.io"
+    private static let healthchecksKeychainKey = "healthchecks.io#apikey"
 
     private let defaults: UserDefaults
     private let keychain = CredentialsKeychainStore()
@@ -74,6 +80,8 @@ final class UptimeKumaStatusStore: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        let savedProvider = MonitorProvider(rawValue: defaults.string(forKey: Keys.provider) ?? "") ?? .uptimeKuma
+        provider = savedProvider
         let savedConnectionMode = UptimeKumaConnectionMode(rawValue: defaults.string(forKey: Keys.connectionMode) ?? "") ?? .privateServer
         let savedAuthMethod = UptimeKumaPrivateAuthMethod(rawValue: defaults.string(forKey: Keys.privateAuthMethod) ?? "") ?? .apiKey
         privateAuthMethod = savedAuthMethod == .webSession ? .apiKey : savedAuthMethod
@@ -82,7 +90,7 @@ final class UptimeKumaStatusStore: ObservableObject {
         connectionMode = savedConnectionMode
         displayName = defaults.string(forKey: Keys.displayName) ?? "Uptime Kuma Server"
 
-        let savedBaseURL = defaults.string(forKey: Keys.baseURL) ?? ""
+        let savedBaseURL = savedProvider == .healthchecks ? Self.healthchecksHost : defaults.string(forKey: Keys.baseURL) ?? ""
         let savedStatusPageSlug = defaults.string(forKey: Keys.statusPageSlug) ?? ""
         authEnabled = savedConnectionMode == .privateServer || defaults.bool(forKey: Keys.authEnabled)
         twoFactorEnabled = defaults.bool(forKey: Keys.twoFactorEnabled)
@@ -112,6 +120,9 @@ final class UptimeKumaStatusStore: ObservableObject {
                 currentManagementCredentials = try? keychain.load(for: Self.managementCredentialsKey(for: configuration.credentialsKey))
                 managementUsername = currentManagementCredentials?.username ?? ""
                 managementPassword = currentManagementCredentials?.password ?? ""
+            }
+            if savedProvider == .healthchecks, let stored = try? keychain.load(for: Self.healthchecksKeychainKey) {
+                healthchecksAPIKey = stored.password
             }
         }
 
@@ -169,7 +180,7 @@ final class UptimeKumaStatusStore: ObservableObject {
     }
 
     var addMonitorURL: URL? {
-        guard connectionMode == .privateServer else { return nil }
+        guard provider == .uptimeKuma, connectionMode == .privateServer else { return nil }
         return makeWebAppURL(fragment: "/add")
     }
 
@@ -216,9 +227,12 @@ final class UptimeKumaStatusStore: ObservableObject {
     }
 
     func saveSettings() {
-        appendLog("Save tapped. mode=\(connectionMode.rawValue) host=\(baseURLString)")
+        appendLog("Save tapped. provider=\(provider.rawValue) mode=\(connectionMode.rawValue) host=\(baseURLString)")
+        if provider == .healthchecks {
+            saveHealthchecksKey()
+        }
         guard let configuration = Self.resolveConfiguration(
-            baseURLString: baseURLString,
+            baseURLString: provider == .healthchecks ? Self.healthchecksHost : baseURLString,
             statusPageSlugOverride: statusPageSlug,
             connectionMode: connectionMode
         ) else {
@@ -233,12 +247,14 @@ final class UptimeKumaStatusStore: ObservableObject {
             return trimmed.isEmpty ? "Uptime Kuma Server" : trimmed
         }()
 
-        let apiKey = metricsAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let apiKey = (provider == .healthchecks ? healthchecksAPIKey : metricsAPIKey).trimmingCharacters(in: .whitespacesAndNewlines)
 
         var nextCredentials: BasicAuthCredentials?
         var warningMessage: String?
 
-        if configuration.connectionMode == .privateServer {
+        if provider == .healthchecks {
+            nextCredentials = BasicAuthCredentials(username: "", password: apiKey)
+        } else if configuration.connectionMode == .privateServer {
             if privateAuthMethod != .apiKey {
                 privateAuthMethod = .apiKey
                 appendLog("Auth method forced to API Key in current build")
@@ -321,6 +337,7 @@ final class UptimeKumaStatusStore: ObservableObject {
         pollingIntervalSeconds = Self.clampPollingInterval(pollingIntervalSeconds)
         connectionMode = configuration.connectionMode
         defaults.set(connectionMode.rawValue, forKey: Keys.connectionMode)
+        defaults.set(provider.rawValue, forKey: Keys.provider)
         defaults.set(privateAuthMethod.rawValue, forKey: Keys.privateAuthMethod)
         defaults.set(dashboardStyle.rawValue, forKey: Keys.dashboardStyle)
         defaults.set(menuIconStyle.rawValue, forKey: Keys.menuIconStyle)
@@ -346,8 +363,21 @@ final class UptimeKumaStatusStore: ObservableObject {
         startPolling()
     }
 
+    private func saveHealthchecksKey() {
+        let key = healthchecksAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else {
+            if let existing = try? keychain.load(for: Self.healthchecksKeychainKey) {
+                healthchecksAPIKey = existing.password
+            }
+            return
+        }
+        healthchecksAPIKey = key
+        try? keychain.save(BasicAuthCredentials(username: "", password: key), for: Self.healthchecksKeychainKey)
+    }
+
     func useDemoServerForReview() {
         appendLog("Applying demo server configuration")
+        provider = .uptimeKuma
         connectionMode = .privateServer
         privateAuthMethod = .apiKey
         displayName = "Demo Server"
@@ -614,7 +644,9 @@ final class UptimeKumaStatusStore: ObservableObject {
     }
 
     private func handleUnauthorized() {
-        if connectionMode == .publicStatusPage {
+        if provider == .healthchecks {
+            errorMessage = "Healthchecks.io rejected the API key. Use a key from Project Settings."
+        } else if connectionMode == .publicStatusPage {
             errorMessage = "This endpoint requires authentication. Switch to Private mode."
         } else {
             errorMessage = "Metrics endpoint unauthorized. In Private mode, use a valid API Key."
@@ -653,7 +685,8 @@ final class UptimeKumaStatusStore: ObservableObject {
                 baseURL: configuration.baseURL,
                 connectionMode: configuration.connectionMode,
                 preferredStatusPageSlug: configuration.preferredStatusPageSlug,
-                credentials: currentCredentials
+                credentials: currentCredentials,
+                parseHealthchecks: provider == .healthchecks
             )
             guard expectedConfigurationVersion == configurationVersion else { return }
             notifyForStatusTransitions(in: fetched)
@@ -879,6 +912,22 @@ enum UptimeKumaConnectionMode: String, CaseIterable, Identifiable {
     }
 }
 
+enum MonitorProvider: String, CaseIterable, Identifiable {
+    case uptimeKuma = "kuma"
+    case healthchecks = "healthchecks"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .uptimeKuma:
+            return "Uptime Kuma"
+        case .healthchecks:
+            return "Healthchecks.io"
+        }
+    }
+}
+
 enum UptimeKumaPrivateAuthMethod: String, CaseIterable, Identifiable {
     case apiKey = "apikey"
     case webSession = "websession"
@@ -1000,6 +1049,16 @@ enum MonitorState: Equatable {
         }
     }
 
+    init(healthchecksStatus: String) {
+        switch healthchecksStatus {
+        case "up": self = .up
+        case "grace", "new": self = .pending
+        case "down": self = .down
+        case "paused": self = .maintenance
+        default: self = .unknown
+        }
+    }
+
     var title: String {
         switch self {
         case .up:
@@ -1078,8 +1137,12 @@ private enum UptimeKumaClient {
         baseURL: URL,
         connectionMode: UptimeKumaConnectionMode,
         preferredStatusPageSlug: String?,
-        credentials: BasicAuthCredentials?
+        credentials: BasicAuthCredentials?,
+        parseHealthchecks: Bool = false
     ) async throws -> [MonitorStatus] {
+        if parseHealthchecks {
+            return try await fetchHealthchecksChecks(credentials: credentials)
+        }
         if connectionMode == .publicStatusPage {
             debug("Connection mode public: skipping /metrics and using status-page APIs")
             return try await fetchMonitorsFromStatusPageAPIFallback(
@@ -1093,6 +1156,31 @@ private enum UptimeKumaClient {
         debug("Trying metrics endpoint: \(metricsURL.absoluteString)")
         let metricsData = try await data(for: metricsURL, credentials: credentials)
         return try MetricsParser.parseMonitors(from: metricsData)
+    }
+
+    private static func fetchHealthchecksChecks(credentials: BasicAuthCredentials?) async throws -> [MonitorStatus] {
+        let checksURL = URL(string: "https://healthchecks.io/api/v3/checks/")!
+        debug("Trying healthchecks checks endpoint: \(checksURL.absoluteString)")
+        let data = try await data(for: checksURL, credentials: nil, headers: ["X-Api-Key": credentials?.password ?? ""])
+        let response: HealthchecksResponse
+        do {
+            response = try JSONDecoder().decode(HealthchecksResponse.self, from: data)
+        } catch {
+            debug("Healthchecks decode failed: \(error.localizedDescription)")
+            throw UptimeKumaError.metricsUnavailable
+        }
+        guard !response.checks.isEmpty else {
+            throw UptimeKumaError.metricsUnavailable
+        }
+        return response.checks.enumerated().map { index, check in
+            MonitorStatus(
+                id: index,
+                name: check.name.isEmpty ? check.slug : check.name,
+                state: MonitorState(healthchecksStatus: check.status),
+                ping: nil,
+                target: check.pingURL
+            )
+        }
     }
 
     private static func fetchMonitorsFromStatusPageAPIFallback(
@@ -1266,13 +1354,20 @@ private enum UptimeKumaClient {
         }
     }
 
-    private static func data(for url: URL, credentials: BasicAuthCredentials?) async throws -> Data {
+    private static func data(
+        for url: URL,
+        credentials: BasicAuthCredentials?,
+        headers: [String: String] = [:]
+    ) async throws -> Data {
         var request = URLRequest(url: url)
         request.timeoutInterval = requestTimeout
         var hasAuthHeader = false
         if let credentials {
             request.setValue(credentials.authorizationHeaderValue, forHTTPHeaderField: "Authorization")
             hasAuthHeader = true
+        }
+        for (field, value) in headers {
+            request.setValue(value, forHTTPHeaderField: field)
         }
 
         let data: Data
@@ -1591,6 +1686,30 @@ private enum UptimeKumaSocketAPI {
             return monitorID
         }
         return nil
+    }
+}
+
+private struct HealthchecksResponse: Decodable {
+    let checks: [Check]
+
+    struct Check: Decodable {
+        let name: String
+        let slug: String
+        let status: String
+        let pingURL: String
+
+        private enum CodingKeys: String, CodingKey {
+            case name, slug, status
+            case pingURL = "ping_url"
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+            slug = try container.decodeIfPresent(String.self, forKey: .slug) ?? ""
+            status = try container.decodeIfPresent(String.self, forKey: .status) ?? ""
+            pingURL = try container.decodeIfPresent(String.self, forKey: .pingURL) ?? ""
+        }
     }
 }
 

@@ -46,43 +46,74 @@ struct SettingsView: View {
 
                 sectionTitle("Server Info")
                 card {
-                    row("Type") {
-                        Picker("Type", selection: $store.connectionMode) {
-                            ForEach(UptimeKumaConnectionMode.allCases) { mode in
-                                Text(mode.title).tag(mode)
+                    row("Service") {
+                        Picker("Service", selection: $store.provider) {
+                            ForEach(MonitorProvider.allCases) { provider in
+                                Text(provider.title).tag(provider)
                             }
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
+                    }
+                    if store.provider == .uptimeKuma {
+                        Divider()
+                        row("Type") {
+                            Picker("Type", selection: $store.connectionMode) {
+                                ForEach(UptimeKumaConnectionMode.allCases) { mode in
+                                    Text(mode.title).tag(mode)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                        }
                     }
                     Divider()
                     row("Display Name") {
                         TextField("name", text: $store.displayName)
                             .multilineTextAlignment(.trailing)
                     }
-                    Divider()
-                    row("Host") {
-                        TextField("http://127.0.0.1:3001", text: $store.baseURLString)
-                            .multilineTextAlignment(.trailing)
-                    }
-                    if store.connectionMode == .publicStatusPage {
+                    if store.provider == .uptimeKuma {
                         Divider()
-                        row("Status Page Slug") {
-                            TextField("optional (default)", text: $store.statusPageSlug)
+                        row("Host") {
+                            TextField("http://127.0.0.1:3001", text: $store.baseURLString)
                                 .multilineTextAlignment(.trailing)
+                        }
+                        if store.connectionMode == .publicStatusPage {
+                            Divider()
+                            row("Status Page Slug") {
+                                TextField("optional (default)", text: $store.statusPageSlug)
+                                    .multilineTextAlignment(.trailing)
+                            }
                         }
                     }
                 }
-                Text(store.connectionMode == .publicStatusPage
-                    ? "Public mode uses status-page endpoints. Set slug only if it is not `default`."
-                    : "Private mode uses authenticated server endpoints and does not require a status-page slug.")
+                Text(serverInfoHint)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Text("HTTP is supported for local hosts/IPs only. Use HTTPS for remote servers.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if store.provider == .uptimeKuma {
+                    Text("HTTP is supported for local hosts/IPs only. Use HTTPS for remote servers.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
 
-                if store.connectionMode == .privateServer {
+                if store.provider == .healthchecks {
+                    sectionTitle("Authentication")
+                    card {
+                        row("Healthchecks API Key") {
+                            Group {
+                                if revealPassword {
+                                    TextField("hc_api_key", text: $store.healthchecksAPIKey)
+                                } else {
+                                    SecureField("hc_api_key", text: $store.healthchecksAPIKey)
+                                }
+                            }
+                            .multilineTextAlignment(.trailing)
+                        }
+                    }
+                    Text("Read-only keys from Project Settings are enough.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if store.connectionMode == .privateServer {
                     sectionTitle("Authentication")
                     card {
                         row("Method") {
@@ -253,6 +284,17 @@ struct SettingsView: View {
         }
         .onSubmit {
             store.saveSettings()
+        }
+    }
+
+    private var serverInfoHint: String {
+        switch store.provider {
+        case .healthchecks:
+            return "Checks are read from healthchecks.io over HTTPS. No host needed."
+        case .uptimeKuma:
+            return store.connectionMode == .publicStatusPage
+                ? "Public mode uses status-page endpoints. Set slug only if it is not `default`."
+                : "Private mode uses authenticated server endpoints and does not require a status-page slug."
         }
     }
 
