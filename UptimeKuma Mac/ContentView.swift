@@ -70,26 +70,32 @@ struct ContentView: View {
         HStack {
             Text("Uptime Kuma")
                 .font(.headline)
+                .foregroundStyle(.primary)
             Spacer()
             if store.isLoading {
                 ProgressView()
                     .controlSize(.small)
             }
-            Button {
-                selectedMonitorID = nil
-                isShowingAddMonitorAssistant = true
-            } label: {
-                Image(systemName: "plus.circle")
+            if store.addMonitorURL != nil {
+                Button {
+                    selectedMonitorID = nil
+                    isShowingAddMonitorAssistant = true
+                } label: {
+                    Image(systemName: "plus.circle")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .help("Add Monitor")
             }
-            .buttonStyle(.plain)
-            .help("Add Monitor")
-            .disabled(store.addMonitorURL == nil)
             Button {
                 store.refreshNow()
             } label: {
                 Image(systemName: "arrow.clockwise")
+                    .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
+            .focusable(false)
             .help("Refresh")
         }
     }
