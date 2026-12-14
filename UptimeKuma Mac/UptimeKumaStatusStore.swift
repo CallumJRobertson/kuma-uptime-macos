@@ -13,6 +13,7 @@ final class UptimeKumaStatusStore: ObservableObject {
     @Published var privateAuthMethod: UptimeKumaPrivateAuthMethod
     @Published var dashboardStyle: UptimeKumaDashboardStyle
     @Published var menuIconStyle: UptimeKumaMenuIconStyle
+    @Published var showsMenuBarCount: Bool
     @Published var displayName: String
     @Published var baseURLString: String
     @Published var statusPageSlug: String
@@ -41,6 +42,7 @@ final class UptimeKumaStatusStore: ObservableObject {
         static let privateAuthMethod = "uptimekuma.privateAuthMethod"
         static let dashboardStyle = "uptimekuma.dashboardStyle"
         static let menuIconStyle = "uptimekuma.menuIconStyle"
+        static let showsMenuBarCount = "uptimekuma.showsMenuBarCount"
         static let displayName = "uptimekuma.displayName"
         static let baseURL = "uptimekuma.baseURL"
         static let statusPageSlug = "uptimekuma.statusPageSlug"
@@ -79,6 +81,7 @@ final class UptimeKumaStatusStore: ObservableObject {
         privateAuthMethod = savedAuthMethod == .webSession ? .apiKey : savedAuthMethod
         dashboardStyle = UptimeKumaDashboardStyle(rawValue: defaults.string(forKey: Keys.dashboardStyle) ?? "") ?? .compactList
         menuIconStyle = UptimeKumaMenuIconStyle(rawValue: defaults.string(forKey: Keys.menuIconStyle) ?? "") ?? .rack
+        showsMenuBarCount = defaults.object(forKey: Keys.showsMenuBarCount) as? Bool ?? true
         connectionMode = savedConnectionMode
         displayName = defaults.string(forKey: Keys.displayName) ?? "Uptime Kuma Server"
 
@@ -134,6 +137,7 @@ final class UptimeKumaStatusStore: ObservableObject {
     }
 
     var menuLabel: String {
+        guard showsMenuBarCount else { return "" }
         guard hasConfiguration else { return "Kuma" }
         guard !monitors.isEmpty else { return "..." }
 
@@ -324,6 +328,7 @@ final class UptimeKumaStatusStore: ObservableObject {
         defaults.set(privateAuthMethod.rawValue, forKey: Keys.privateAuthMethod)
         defaults.set(dashboardStyle.rawValue, forKey: Keys.dashboardStyle)
         defaults.set(menuIconStyle.rawValue, forKey: Keys.menuIconStyle)
+        defaults.set(showsMenuBarCount, forKey: Keys.showsMenuBarCount)
         defaults.set(displayName, forKey: Keys.displayName)
         defaults.set(baseURLString, forKey: Keys.baseURL)
         defaults.set(statusPageSlug, forKey: Keys.statusPageSlug)

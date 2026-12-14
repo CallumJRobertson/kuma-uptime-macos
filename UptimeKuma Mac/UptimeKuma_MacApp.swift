@@ -46,8 +46,10 @@ private struct MenuBarStatusLabel: View {
                         .offset(x: 3, y: -3)
                 }
             }
-            Text(text)
-                .font(.system(size: 11, weight: .medium, design: .rounded))
+            if !text.isEmpty {
+                Text(text)
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+            }
         }
     }
 }
